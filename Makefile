@@ -55,3 +55,4 @@ package: all
 	cp link/LICENSE.forge-rs $(MOD)/
 	cp $(BUILD)/ui_revamp.nro $(MOD)/romfs/nativeNX/plugins/ui_native_rework.nro
 	$(PYTHON) -m zipfile -c dist/UI-Revamp.zip $(MOD)
+	$(PYTHON) tools/package_updater.py
