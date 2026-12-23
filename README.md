@@ -1,5 +1,7 @@
 # UI Revamp
 
+**[Download the latest release (UI-Revamp.zip)](https://github.com/Rikiar73574/mhgu-ui-revamp/releases/latest/download/UI-Revamp.zip)**
+
 A native interface mod for MHGURecomp. Compare weapon branches, plan armor sets and check monster weaknesses before leaving town.
 
 ![Weapon tree with a live preview, upgrade materials and aligned weapon stats](screenshots/tree.png)
