@@ -8,7 +8,7 @@ A native interface mod for MHGURecomp. Compare weapon branches, plan armor sets 
 
 ## Install
 
-[MHGU Mod Updater](https://github.com/Rikiar73574/mhgu-mod-updater/releases/latest) v0.1.4 and later can install and update UI Revamp alongside the other managed mods. For manual installation, use **UI-Revamp.zip**. The updater handles **UI-Revamp-updater.zip** automatically.
+[MHGU Mod Updater](https://github.com/Rikiar73574/mhgu-mod-updater/releases/latest) v0.1.5 and later updates UI Revamp only if already installed. Install **UI-Revamp.zip** manually once to opt in. To stop updates, move the UI Revamp folder outside `mods`.
 
 1. Close MHGURecomp. Use MHGU 1.4 data and a compatible build with Forge installed.
 2. Extract **UI-Revamp.zip** into the game's `mods` directory. When updating, replace the previous `UI-Native-Rework` folder. This folder name and the plugin ID stay the same so existing load orders keep working.
