@@ -19,6 +19,8 @@ extern void forge_log_trace(const char *,...);
 static void weapon_tree_close(void);
 static void weapon_tree_tick(void);
 static bool weapon_tree_frame(Addr,uint32_t(*)(Addr),uint32_t*);
+static Addr smith_screen;
+static unsigned smith_kind, smith_flags, smith_seen;
 static Addr forge_owner, forge_menu, forge_tabs[3], forge_bypass, forge_options;
 static unsigned forge_rank, forge_selection, forge_piece, forge_family, forge_count, forge_last_seen, forge_epoch;
 static bool forge_applying;
@@ -325,6 +327,7 @@ static void draw(void) {
     if(!forge_pieces&&!forge_options&&total)set_badges_draw(first,n);else set_badges_hide();
 }
 void native_forge_unload(void) {
+    smith_screen=0;
     weapon_tree_close();
     if(valid(forge_preview_hints)&&LD32(forge_preview_hints)==0x196ed38){
         Addr hint_root=bank(forge_preview_hints,7);ST32(hint_root+0x98,forge_hints_depth);ST32(hint_root+0x54,LD32(hint_root+0x54)|0x10000);
@@ -349,8 +352,18 @@ bool native_forge_options_active(void) {return forge_options!=0;}
 bool native_forge_active(void) { return forge_owner && LD8(forge_owner+4)==3 && !LD8(forge_owner+5) && !forge_crafting; }
 void native_forge_tick(void) {++forge_epoch;weapon_tree_tick();if(forge_owner&&forge_epoch-forge_last_seen>2)native_forge_unload();}
 bool native_forge_frame(Addr self,uint32_t(*original)(Addr),uint32_t *result) {
+    /* Keep both stock and custom screens stable through confirmation dialogs.
+     * Weapon transactions can leave state 3 while the tree still owns input. */
+    unsigned kind = LD8(self+0x4c), screen = LD8(self+4);
+    if (smith_screen != self || smith_kind != kind || forge_epoch-smith_seen > 2) {
+        smith_screen = self;
+        smith_kind = kind;
+        smith_flags = ui_features();
+    }
+    smith_seen = forge_epoch;
+    if (screen != 2 && screen != 3) smith_screen = 0;
     if(weapon_tree_frame(self,original,result))return true;
-    if(!original_appearance)return false;
+    if(!original_appearance || (!forge_owner && !(smith_flags & ARMOR_SET_UI)))return false;
     unsigned state=LD8(self+4);
     if(forge_bypass==self){if(state==2)return false;forge_bypass=0;}
     if((state==2||state==3)&&LD8(self+0x4c)==1) {

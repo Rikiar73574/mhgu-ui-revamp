@@ -1,3 +1,4 @@
+#include "features.h"
 #include "native_items.h"
 #include "gear.h"
 #include <stdint.h>
@@ -15,8 +16,10 @@ extern bool forge_input_isPressed(unsigned);
 static uint32_t (*item_original_update)(Addr);
 static void (*item_original_sort)(Addr);
 static Addr item_owner,item_menu;
+static unsigned item_features = DEFAULT_FEATURES;
+unsigned native_items_features(void) {return item_features;}
 static unsigned item_sort_mode,item_choice;
-static bool item_picker;
+static bool item_picker,item_session;
 static uint32_t item_cursor[9],item_records[2300],item_merge[2300];
 static Addr item_names[4096];
 static const char *const item_sort_rows[]={"Default order","Alphabetical: A to Z","Alphabetical: Z to A"};
@@ -24,7 +27,7 @@ static bool item_valid(Addr p) {return p>=0x8000000 && p<0xa7fb0000 && !(p&3);}
 static Addr item_bank(Addr p,unsigned g) {Addr q=LD32(p+0x24);return item_valid(q)&&g<LD32(q+0x298)?LD32(LD32(q+0xf8)+g*4):0;}
 bool native_items_active(void) {
     Addr m=LD32(0x1a99458);
-    return item_owner&&item_valid(m)&&LD32(m+0x160)==item_owner&&LD32(item_owner+0x40)==3&&LD32(item_owner+0x74)==1&&LD32(item_owner+0x44)==0;
+    return (item_features & (ITEM_TABS | ITEM_SORT))&&item_owner&&item_valid(m)&&LD32(m+0x160)==item_owner&&LD32(item_owner+0x40)==3&&LD32(item_owner+0x74)==1&&LD32(item_owner+0x44)==0;
 }
 bool native_items_picker_active(void) {return item_picker;}
 const char *native_items_sort_label(void) {return item_sort_mode==1?"<ICON PAD_X> Sort: A to Z":item_sort_mode==2?"<ICON PAD_X> Sort: Z to A":"<ICON PAD_X> Sort";}
@@ -44,7 +47,7 @@ static int item_order(uint32_t a,uint32_t b) {
 }
 static void item_sort(Addr box) {
     item_original_sort(box);
-    if(!item_sort_mode || box!=LD32(0x1a58438) || LD32(box)!=0x193f5b4)return;
+    if(!(item_features & ITEM_SORT) || !item_sort_mode || box!=LD32(0x1a58438) || LD32(box)!=0x193f5b4)return;
     Addr save=LD32(0x1a97f78);if(!item_valid(save))return;
     unsigned flags=LD32(save+0x958),exp=LD32(save+0x3614)&7;
     unsigned n=1000+200*(((flags>>21)&1)+((flags>>22)&1))+300*((exp&1)+((exp>>1)&1)+((exp>>2)&1));
@@ -67,7 +70,7 @@ void native_items_unload(void) {
     item_sets_unload();
     item_tabs_unload();
     if(item_valid(item_menu)&&item_valid(LD32(item_menu+0x24)))FN(LD32(LD32(item_menu)+4),void(*)(Addr))(item_menu);
-    item_menu=item_owner=0;item_picker=false;
+    item_menu=item_owner=0;item_picker=item_session=false;item_features=ui_features();
 }
 static void item_draw(void) {
     if(!item_menu){item_menu=FN(0x85c1e0,Addr(*)(Addr,Addr,Addr,unsigned))(LD32(0x1aa1cd8),0x1a9bfc8,0,0x22);if(!item_valid(item_menu)){item_menu=0;return;}
@@ -87,13 +90,20 @@ static void close_picker(Addr self) {
 }
 #include "item_tabs.inc"
 static uint32_t item_update(Addr self) {
-    if(item_owner&&item_owner!=self)native_items_unload();item_owner=self;
+    if(item_owner&&item_owner!=self)native_items_unload();
+    item_owner=self;
+    if(LD32(self+0x40)!=3 || LD32(self+0x74)!=1 || !item_session){
+        item_session=LD32(self+0x40)==3 && LD32(self+0x74)==1;
+        item_features=ui_features();
+        if(!(item_features & ITEM_SORT))item_sort_mode=0;
+        if(!(item_features & ITEM_TABS))item_category=0;
+    }
     if(!native_items_active()){item_tabs_hide();if(item_menu)close_picker(self);return item_original_update(self);}
-    item_build_matches();
+    if(item_features & ITEM_TABS)item_build_matches();
     Addr input=LD32(0x1a8c670);if(!item_valid(input))return item_original_update(self);
     unsigned p=LD32(input+0x6bfc);
-    if(!item_picker&&(forge_input_isPressed(8)||forge_input_isPressed(9))){item_category=(item_category+(forge_input_isPressed(8)?4:1))%5;item_view_slot=0;item_build_matches();if(item_category&&item_match_count)item_select(self+0x174,item_matches[0]);unsigned held=LD32(input+0x6c34);ST32(input+0x6bfc,0);ST32(input+0x6c34,0);uint32_t result=item_original_update(self);ST32(input+0x6bfc,p);ST32(input+0x6c34,held);item_tabs_draw();return result;}
-    if(forge_input_isPressed(5)){item_tabs_hide();if(item_picker){close_picker(self);return 1;}item_choice=item_sort_mode;item_picker=true;item_draw();FN(0x85ea84,void(*)(void))();return 1;}
+    if((item_features & ITEM_TABS)&&!item_picker&&(forge_input_isPressed(8)||forge_input_isPressed(9))){item_category=(item_category+(forge_input_isPressed(8)?4:1))%5;item_view_slot=0;item_build_matches();if(item_category&&item_match_count)item_select(self+0x174,item_matches[0]);unsigned held=LD32(input+0x6c34);ST32(input+0x6bfc,0);ST32(input+0x6c34,0);uint32_t result=item_original_update(self);ST32(input+0x6bfc,p);ST32(input+0x6c34,held);item_tabs_draw();return result;}
+    if((item_features & ITEM_SORT)&&forge_input_isPressed(5)){item_tabs_hide();if(item_picker){close_picker(self);return 1;}item_choice=item_sort_mode;item_picker=true;item_draw();FN(0x85ea84,void(*)(void))();return 1;}
     if(item_picker){
         if(p&0x4000){close_picker(self);return 1;}
         if(p&0x10)item_choice=(item_choice+2)%3;if(p&0x40)item_choice=(item_choice+1)%3;
@@ -102,7 +112,7 @@ static uint32_t item_update(Addr self) {
     }
     unsigned saved=LD32(input+0x6bfc);if(item_category&&!item_match_count)ST32(input+0x6bfc,saved&~0x2000u);
     uint32_t result=item_original_update(self);ST32(input+0x6bfc,saved);
-    if(native_items_active())item_tabs_draw();else item_tabs_hide();return result;
+    if((item_features & ITEM_TABS)&&native_items_active())item_tabs_draw();else item_tabs_hide();return result;
 }
 #include "item_sets.inc"
 void native_items_init(void) {

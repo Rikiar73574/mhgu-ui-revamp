@@ -12,7 +12,11 @@ A native interface mod for MHGURecomp. Compare weapon branches, plan armor sets 
 
 1. Close MHGURecomp. Use MHGU 1.4 data and a compatible build with Forge installed.
 2. Extract **UI-Revamp.zip** into the game's `mods` directory. When updating, replace the previous `UI-Native-Rework` folder. This folder name and the plugin ID stay the same so existing load orders keep working.
-3. Enable **UI Revamp** and restart the game. Open **Smithy → Forge Weapons** and select a weapon class to see the tree.
+3. Enable **UI Revamp** and restart the game. Press **Insert → Plugin UI → UI Revamp** to configure the 19 individual settings.
+
+**Weapon tree** and **Armor sets** start off. The remaining features start on. Earlier smithy preferences carry over. Changes save automatically per player. Reopen the affected screen to apply them.
+
+To see the tree, enable **Weapon tree**, then open **Smithy → Forge Weapons** and select a weapon class.
 
 ## Feature gallery
 

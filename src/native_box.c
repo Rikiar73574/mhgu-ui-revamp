@@ -89,6 +89,7 @@ static void reset_selection(void) {
 static Addr owner, panel;
 static unsigned mask, row;
 static bool filtered_view;
+static unsigned view_features = DEFAULT_FEATURES;
 static bool drawing, focused, upgrade, selling, owned_panel;
 static unsigned category, class_index, picker, choice, sort_mode;
 static bool descending;
@@ -797,6 +798,7 @@ static void sale_prompts(Addr object, unsigned mode, unsigned flags) {
     const char *texts[] = {mask ? "Filter (on)" : "Filter",
         selected_count ? sell_label : "Confirm/Sell", selected_count ? selected_label : "Select"};
     for (unsigned hint = batch_pending ? 1 : 0; hint < (batch_pending ? 2u : 3u); ++hint) {
+        if (!(view_features & (hint ? BATCH_SALE : SALE_FILTER))) continue;
         for (unsigned i = 0; i < 4; ++i) {
             Addr entry = custom + i * 8;
             if (LD32(entry) != UINT32_MAX) continue;
@@ -832,7 +834,7 @@ static void refresh_prompts(Addr object, unsigned mode, unsigned flags, unsigned
     }
     if (native_items_active()) {
         original_prompts(object,mode,flags,1);
-        const char *hints[]={native_items_sort_label(),"<ICON ANALOG_RS> Sort options","<ICON PAD_ZL> / <ICON PAD_ZR> Tabs","<ICON PAD_SELECT> Help"};
+        const char *hints[]={native_items_sort_label(),native_items_features() & ITEM_SORT ? "<ICON ANALOG_RS> Sort options" : 0,native_items_features() & ITEM_TABS ? "<ICON PAD_ZL> / <ICON PAD_ZR> Tabs" : 0,"<ICON PAD_SELECT> Help"};
         control_hints(object,hints); return;
     }
     if (native_weapon_tree_active()) {
@@ -917,6 +919,12 @@ static uint32_t update_view(Addr box, unsigned kind) {
         (kind == 3 ? LD8(box + 4) != 2 || LD32(box + 0x6c) != 0 : kind == 2 ? LD8(box + 4) != 6 : kind ? LD8(box + 4) != 7 : LD32(box + 0x40) != 3 || LD32(box + 0x74) != 5))
         return original_update(box);
     if (owner && (owner != box || (fusion ? 3u : selling ? 2u : upgrade) != kind)) { reset_selection(); close_panel(); owner = 0; mask = 0; filtered_view = false; }
+    /* Keep an in-progress selection and its native confirmation together. */
+    if (!owner) {
+        const unsigned required[] = {EQUIPMENT_FILTER, UPGRADE_FILTER, SALE_FILTER | BATCH_SALE, FUSION_GRID};
+        view_features = ui_features();
+        if (!(view_features & required[kind])) return original_update(box);
+    }
     fusion = kind == 3;
     upgrade = kind == 1;
     selling = kind == 2;
@@ -963,7 +971,7 @@ static uint32_t update_view(Addr box, unsigned kind) {
     Addr input = LD32(INPUT);
     if (!guest_object(input)) return original_update(box);
     uint32_t pressed = LD32(input + 0x6bfc);
-    bool toggle = forge_input_isPressed(5) || forge_input_isKeyPressed(62); /* R3 / F5 */
+    bool toggle = (!selling || (view_features & SALE_FILTER)) && (forge_input_isPressed(5) || forge_input_isKeyPressed(62)); /* R3 / F5 */
     if (toggle) {
         if (mask) clear_filters();
         else if (open_panel(box)) { focused = true; apply_settings(); draw_panel(); }
@@ -978,7 +986,7 @@ static uint32_t update_view(Addr box, unsigned kind) {
         if(pressed) FN(0x85ea84,void (*)(void))();
         return 1;
     }
-    if (selling && (forge_input_isPressed(3) || forge_input_isKeyPressed(27))) { /* Xbox X / keyboard X */
+    if (selling && (view_features & BATCH_SALE) && (forge_input_isPressed(3) || forge_input_isKeyPressed(27))) { /* Xbox X / keyboard X */
         toggle_selected(slot(box)); refresh_grid(box); FN(0x85ea84, void (*)(void))(); return 1;
     }
     if (selling && (pressed & 0x1000)) reset_selection(); /* Native Sort moves real records. */
@@ -1031,6 +1039,7 @@ static uint32_t update_smith(Addr box) { uint32_t result; if(native_forge_frame(
 static uint32_t update_sell(Addr box) { return update_view(box, 2); }
 
 static uint32_t update_rewards(Addr screen, unsigned mode) {
+    if (reward_owner != screen && !(ui_features() & SEND_REWARDS)) return original_rewards(screen, mode);
     static const uint8_t offsets[] = {0x5c, 0x64, 0x6c, 0x74, 0x5c, 0x5c};
     if (mode > 5) return original_rewards(screen, mode);
     if (reward_owner != screen) {
@@ -1081,6 +1090,7 @@ static uint32_t update_rewards(Addr screen, unsigned mode) {
 /* The Meownster/housekeeper Swap dialog uses its own event controller,
  * rather than uUIResult's quest-reward channel. Drive its native send path. */
 static uint32_t update_swap(Addr screen) {
+    if (swap_owner != screen && !(ui_features() & SEND_SWAP)) return original_swap(screen);
     if(swap_owner!=screen) { swap_owner=screen; sending_swap=false; }
     swap_seen=reward_epoch; swap_menu=LD32(screen+8);
     bool supported=guest_object(swap_menu) && LD32(swap_menu)==0x1975b7c && LD32(swap_menu+0x4c)==7;
@@ -1123,6 +1133,7 @@ static uint32_t update_swap(Addr screen) {
 /* Trade Center's shared Claim Items controller. Its native send path checks
  * Item Box capacity and removes a cargo stack only after a successful deposit. */
 static uint32_t update_cargo(Addr screen) {
+    if (cargo_owner != screen && !(ui_features() & SEND_CARGO)) return original_cargo(screen);
     if (cargo_owner!=screen) { cargo_owner=screen; sending_cargo=false; }
     cargo_seen=reward_epoch;
     cargo_menu=FN(0x85cb3c, Addr (*)(Addr,unsigned))(screen,8);
@@ -1322,6 +1333,7 @@ static uint32_t destroy_combo(Addr self) {
 }
 
 static __attribute__((minsize)) uint32_t update_combo(Addr self) {
+    if (combo_owner != self && !(ui_features() & COMBO_TABS)) return original_combo_update(self);
     /* The existing controller enters mode 1 during crafting; retain its tab. */
     if (LD32(LD32(self+4)+0x30)!=0 && combo_owner!=self) {
         return original_combo_update(self);

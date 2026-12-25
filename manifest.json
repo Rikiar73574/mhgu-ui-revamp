@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "rikiar73574/ui-native-rework",
-  "version": "0.9.8",
+  "version": "0.9.9",
   "name": "UI Revamp",
   "description": "Weapon trees, armor sets, equipment filters, item tabs, batch sales, quest hints, monster weaknesses, bulk rewards and town reminders for MHGURecomp."
 }

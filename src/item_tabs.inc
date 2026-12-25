@@ -10,7 +10,7 @@ static void (*item_original_grid)(Addr,unsigned);
 static void (*item_original_info)(Addr,Addr,unsigned);
 static uint32_t (*item_original_page)(Addr),(*item_original_pages)(Addr);
 static void item_tabs_caption(Addr grid){FN(0x76e808,void(*)(Addr,unsigned,unsigned,const char*))(grid,4,1,"Item Box");}
-static bool item_tabs_context(void){Addr m=LD32(0x1a99458);return item_owner&&item_valid(m)&&LD32(m+0x160)==item_owner&&LD32(item_owner+0x40)==3&&LD32(item_owner+0x74)==1;}
+static bool item_tabs_context(void){Addr m=LD32(0x1a99458);return (item_features & ITEM_TABS)&&item_owner&&item_valid(m)&&LD32(m+0x160)==item_owner&&LD32(item_owner+0x40)==3&&LD32(item_owner+0x74)==1;}
 static unsigned item_slot(Addr c){return LD8(c+0x14)+LD8(c+0x15)*10+LD16(c+0x18)*100;}
 static void item_select(Addr c,unsigned n){ST8(c+0x14,n%10);ST8(c+0x15,n/10%10);ST16(c+0x18,n/100);}
 static unsigned item_visible(unsigned physical){for(unsigned i=0;i<item_match_count;++i)if(item_matches[i]==physical)return i;return item_view_slot<item_match_count?item_view_slot:0;}

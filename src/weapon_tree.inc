@@ -575,6 +575,7 @@ static bool weapon_tree_frame(Addr self,uint32_t(*original)(Addr),uint32_t *resu
     if(weapon_tree_owner==self&&weapon_tree_transaction)return weapon_tree_transaction_frame(self,original,result);
     if(LD8(self+4)!=3||LD8(self+0x4c)!=0){if(weapon_tree_owner==self)weapon_tree_close();return false;}
     if(LD8(self+5))return false;
+    if(!weapon_tree_owner && !(smith_flags & WEAPON_TREE_UI))return false;
     if(!weapon_tree_owner){weapon_tree_filtered=true;weapon_tree_owner=self;for(unsigned i=0;i<weapon_tree_count;++i)weapon_tree_open[i]=false;weapon_tree_panel_page=0;weapon_tree_panels(true);weapon_tree_catalog();ST8(self+0x3b,0);FN(0x85ea84,void(*)(void))();}
     if(weapon_tree_owner!=self)return false;weapon_tree_last=forge_epoch;
     Addr input=LD32(0x1a8c670);if(!valid(input))return false;unsigned pressed=LD32(input+0x6bfc);

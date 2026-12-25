@@ -19,7 +19,8 @@ $(BUILD)/filter.elf: $(BUILD)/filter.o link/filter.ld
 $(BUILD)/filter.bin: $(BUILD)/filter.elf
 	llvm-objcopy -O binary --only-section=.payload $< $@
 
-$(BUILD)/dev_reload.o: src/town_status.h
+$(addprefix $(BUILD)/,dev_reload.o native_box.o native_forge.o native_items.o native_quest.o town_status.o): src/features.h
+$(BUILD)/dev_reload.o: src/town_status.h src/native_forge.h
 
 $(BUILD)/native_box.o: src/native_box.c src/filter.h src/gear.h src/native_forge.h src/native_items.h src/native_quest.h | $(BUILD)
 	clang $(ARM_FLAGS) -Os -fPIC -c $< -o $@

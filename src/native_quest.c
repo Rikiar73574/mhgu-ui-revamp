@@ -193,6 +193,7 @@ static void show_quest(Addr self,uint32_t id,bool board) {
 static void summary(Addr self,Addr arg,Addr data,Addr other) {
     hide_badges();
     original_summary(self,arg,data,other);
+    if(!(ui_features() & QUEST_UNLOCKS)){hide();return;}
     show_quest(self,valid(data)?LD32(data+8):0,false);
 }
 /* JOIN's parchment calls Counter's Requirements renderer with page index
@@ -213,11 +214,11 @@ static void narrow_board_requirements(Addr self) {
         scalar(group,0xa0,0.5f);ST32(group+0x54,LD32(group+0x54)|0x10000);
     }
 }
-static void first(Addr self,Addr arg,Addr data,Addr other) {hide();original_first(self,arg,data,other);draw_badges(self,data);}
+static void first(Addr self,Addr arg,Addr data,Addr other) {hide();original_first(self,arg,data,other);if(ui_features() & WEAKNESSES)draw_badges(self,data);}
 static void second(Addr self,Addr arg,Addr data,Addr other) {
     hide_badges();
     original_second(self,arg,data,other);
-    if(arg==2&&valid(data)){
+    if((ui_features() & QUEST_UNLOCKS)&&arg==2&&valid(data)){
         show_quest(self,LD32(data+8),true);
         narrow_board_requirements(self);
     }else hide();

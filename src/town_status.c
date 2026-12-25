@@ -1,3 +1,4 @@
+#include "features.h"
 #include "town_status.h"
 
 static unsigned half(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
@@ -115,7 +116,8 @@ static uint32_t update_hud(Addr hud) {
      * reminders during shops, dialogue, start menus and transitions. */
     bool show=valid(facility) && valid(village) && valid(save) && valid(ui) && !LD8(ui+0x19) && !LD8(ui+0x1a) && !LD8(facility+0x198) &&
         !LD8(facility+0x199) && !FN(0x85d9e8,unsigned (*)(void))();
-    if (!show) { if (status_panel) FN(0x76dfac,One)(status_panel); return result; }
+    unsigned reminders=ui_features() & (MELD_ALERT | TRADER_ALERT | HUNTERS_ALERT);
+    if (!reminders || !show) { if (status_panel) FN(0x76dfac,One)(status_panel); return result; }
     if (!status_panel && !create_panel()) return result;
     if (!(poll++ % 30)) {
         TownStatus status;
@@ -129,7 +131,7 @@ static uint32_t update_hud(Addr hud) {
         alert_count=0;
         char *end=status_message;
         for (unsigned i=0;i<3;++i) {
-            if (!status_labels[i][0]) continue;
+            if (!(reminders & (MELD_ALERT << i)) || !status_labels[i][0]) continue;
             if(alert_count++) *end++='\n';
             end=text(end,status_labels[i]);
         }

@@ -2,6 +2,7 @@
 #define NATIVE_FORGE_H
 #include <stdint.h>
 #include <stdbool.h>
+#include "features.h"
 bool native_forge_frame(uint32_t self, uint32_t (*original)(uint32_t), uint32_t *result);
 uint32_t native_stats_overlay(void);
 void native_forge_init(void);

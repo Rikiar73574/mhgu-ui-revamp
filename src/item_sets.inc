@@ -28,6 +28,7 @@ static void item_sets_unload(void){
 static void item_sets_font(Addr p,unsigned g,unsigned i,float x,float y){Addr f=item_sets_primitive(p,g,i);item_sets_float(f,0x80,x);item_sets_float(f,0x84,y);ST32(f+0xf0,LD32(f+0xf0)|0x10000);}
 static uint32_t item_sets_update(Addr self){
     uint32_t result=item_sets_original_update(self);
+    if(!(ui_features() & ITEM_STOCK)){item_sets_hide();return result;}
     Addr m=LD32(0x1a99458),owner=item_valid(m)?LD32(m+0x160):0,children=item_valid(owner)?LD32(owner+0x34):0;
     if(!item_valid(m)||!item_valid(owner)||LD32(owner+0x74)!=2||!item_valid(children)){item_sets_hide();return result;}
     Addr detail=self;
