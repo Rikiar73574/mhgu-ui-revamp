@@ -2,6 +2,20 @@
 #include "weapon_tree_data.inc"
 enum { TREE_ROWS=14, TREE_STEP=31, TREE_X=448, TREE_Y=96, TREE_WIDTH=796 };
 static bool weapon_tree_filtered=true;
+static bool effect_picker;
+enum { FILTER_MAIN, FILTER_STATUS, FILTER_RARITY, FILTER_ORDER };
+enum { ORDER_TREE, ORDER_RAW, ORDER_ELEMENT, ORDER_AFFINITY };
+enum { TREE_RAW=10 };
+static unsigned filter_page,effect_choice,tree_effect,tree_rarity,tree_order;
+static const char *const rarity_names[]={"All","Rare 1","Rare 2","Rare 3","Rare 4","Rare 5","Rare 6","Rare 7","Rare 8","Rare 9","Rare 10","Rare X"};
+static const char *const effect_names[]={"All","Fire","Water","Thunder","Dragon","Ice","Poison","Paralysis","Sleep","Blast","Raw"};
+static const uint8_t status_order[]={0,TREE_RAW,1,2,3,4,5,6,7,8,9};
+static const char *const order_names[]={"Tree","Raw","Elemental Dmg","Affinity"};
+static const char *const filter_titles[]={"Filter / Sort","Status","Rarity","Ordered By"};
+static const unsigned filter_counts[]={4,sizeof(status_order),sizeof(rarity_names)/sizeof(*rarity_names),sizeof(order_names)/sizeof(*order_names)};
+static uint16_t tree_effects[10877];
+static int16_t tree_keys[10877];
+static bool order_valid;
 static Addr weapon_tree_badges[(TREE_ROWS+4)/5];
 static Addr weapon_tree_owner,weapon_tree_canvas,weapon_tree_cards[20],weapon_tree_lines[TREE_ROWS],weapon_tree_actions;
 static unsigned weapon_tree_selected,weapon_tree_start,weapon_tree_end,weapon_tree_row,weapon_tree_last,weapon_tree_action;
@@ -26,7 +40,7 @@ static int16_t weapon_tree_recipes[10877];
 static uint8_t weapon_tree_owned[10877],weapon_tree_equipped[10877];
 static uint8_t weapon_tree_native_recipes[1280][6];
 static uint32_t weapon_tree_cursor[9];
-static char weapon_tree_title[128],weapon_tree_labels[20][96],weapon_tree_values[TREE_ROWS][3][12];
+static char weapon_tree_title[192],weapon_tree_labels[20][96],weapon_tree_values[TREE_ROWS][3][12];
 static Addr weapon_tree_child(unsigned i){return FN(0x85cb3c,Addr(*)(Addr,unsigned))(weapon_tree_owner,i);}
 bool native_weapon_tree_active(void){Addr m=LD32(0x1a99458);return !weapon_tree_transaction&&weapon_tree_owner&&valid(m)&&LD32(m+0x15c)==weapon_tree_owner&&LD32(weapon_tree_owner)==0x197d988&&LD8(weapon_tree_owner+4)==3&&LD8(weapon_tree_owner+0x4c)==0;}
 static void weapon_tree_visible(Addr p,unsigned g,bool on){FN(0x74533c,void(*)(Addr,unsigned,unsigned))(LD32(p+0x24),g,on);}
@@ -139,7 +153,7 @@ static void weapon_tree_close(void){
     }
     if(restore_ui){unsigned restore[]={2,5,7,10,24};for(unsigned i=0;i<5;++i)show(weapon_tree_child(restore[i]));Addr gui=LD32(weapon_tree_child(2)+0x24);ST32(gui+0x148,LD32(gui+0x148)|1u);ST8(weapon_tree_owner+0x3c,1);}
     weapon_tree_panels_borrowed=false;weapon_tree_transaction=0;
-    weapon_tree_owner=0;weapon_tree_popup=false;weapon_tree_source_picker=false;
+    weapon_tree_owner=0;effect_picker=false;filter_page=FILTER_MAIN;tree_order=tree_rarity=tree_effect=0;weapon_tree_popup=false;weapon_tree_source_picker=false;
 }
 static void weapon_tree_panels(bool borrow){
     weapon_tree_material_frames(borrow);
@@ -166,9 +180,12 @@ static unsigned weapon_tree_node_at(unsigned index){return weapon_tree_visible_n
  * A directly unlocked weapon can also start a line below a hidden parent. */
 static bool weapon_tree_unlocked[10877];
 static bool weapon_tree_included(unsigned i){
-    return i!=65535&&(!weapon_tree_filtered||weapon_tree_unlocked[i]);
+    return i!=65535&&(!weapon_tree_filtered||weapon_tree_unlocked[i])
+        &&(!tree_rarity||weapon_tree_nodes[i].rarity==tree_rarity)
+        &&(!tree_effect||(tree_effects[i]&(1u<<tree_effect)));
 }
 static bool weapon_tree_branch(unsigned i){
+    if(tree_order)return false;
     const WeaponTreeNode *n=&weapon_tree_nodes[i];
     if(weapon_tree_included(n->parent)&&n->row==weapon_tree_nodes[n->parent].row)return false;
     for(unsigned j=i+1;j<weapon_tree_end&&weapon_tree_nodes[j].depth>n->depth;++j)
@@ -182,6 +199,7 @@ static int weapon_tree_page_row(unsigned node){
     return -1;
 }
 static float weapon_tree_indent(unsigned i){
+    if(tree_order)return 0;
     unsigned depth=0;
     while(weapon_tree_page_row(weapon_tree_nodes[i].parent)>=0){
         ++depth;
@@ -190,13 +208,16 @@ static float weapon_tree_indent(unsigned i){
     return depth*10.0f+(weapon_tree_nodes[i].row?10.0f:0.0f);
 }
 const char *native_weapon_tree_action_hint(void){
+    if(effect_picker)return "<ICON PAD_A> Select";
     if(weapon_tree_popup)return "<ICON PAD_A> Confirm";
+    if(!weapon_tree_total)return 0;
     return weapon_tree_ready[weapon_tree_selected]?"<ICON PAD_A> Actions":0;
 }
-bool native_weapon_tree_can_fold(void){return !weapon_tree_popup&&weapon_tree_total;}
+bool native_weapon_tree_can_fold(void){return !tree_order&&!weapon_tree_popup&&weapon_tree_total;}
 const char *native_weapon_tree_filter_hint(void){
+    if(effect_picker)return "<ICON ANALOG_RS> Reset";
     if(weapon_tree_popup)return 0;
-    return weapon_tree_filtered?"<ICON PAD_Y> Show all":"<ICON PAD_Y> Unlocked";
+    return (tree_effect||tree_rarity||tree_order)?"<ICON ANALOG_RS> Filter (on)":"<ICON ANALOG_RS> Filter";
 }
 /* Keep the main upgrade line first. Visit its forks in source-level order,
  * preserving catalog order for ties and keeping each nested branch together. */
@@ -225,13 +246,57 @@ static void weapon_tree_append_line(unsigned start,unsigned end){
         }
     }
 }
+static int weapon_tree_affinity_value(Addr record,Addr hunter);
+/* Sort every matching level, independent of collapsed branches. Keep the
+ * native node IDs for previews, recipes and upgrade sources. */
+static void weapon_tree_sort(void){
+    Addr manager=LD32(0x1a85b58);
+    Addr hunter=valid(manager)?FN(0x477454,Addr(*)(Addr))(manager):0;
+    weapon_tree_total=0;
+    for(unsigned i=weapon_tree_start;i<weapon_tree_end;++i){
+        if(!weapon_tree_included(i))continue;
+        int key=-32768;
+        if(weapon_tree_nodes[i].native!=65535){
+            uint32_t tmp[11];Addr record=(Addr)(uintptr_t)tmp;
+            weapon_tree_record(record,&weapon_tree_nodes[i]);
+            if(tree_order==ORDER_RAW)key=FN(0x2db7e0,unsigned(*)(Addr))(record);
+            else if(tree_order==ORDER_AFFINITY)key=weapon_tree_affinity_value(record,hunter);
+            else{
+                key=0;
+                for(unsigned slot=0;slot<2;++slot){
+                    unsigned kind=FN(0x2db984,unsigned(*)(Addr,unsigned))(record,slot);
+                    if(!kind||kind>9||(tree_effect&&kind!=tree_effect))continue;
+                    int value=FN(0x2dba5c,unsigned(*)(Addr,unsigned))(record,slot);
+                    if(value>key)key=value;
+                }
+            }
+            FN(0x2dad24,void(*)(Addr))(record);
+        }
+        tree_keys[i]=key;
+        unsigned at=weapon_tree_total++;
+        while(at&&tree_keys[weapon_tree_visible_nodes[at-1]]<key){
+            weapon_tree_visible_nodes[at]=weapon_tree_visible_nodes[at-1];
+            --at;
+        }
+        weapon_tree_visible_nodes[at]=i;
+    }
+    order_valid=true;
+}
 static void weapon_tree_range(void){
-    weapon_tree_total=weapon_tree_index=0;
-    for(unsigned root=weapon_tree_start;root<weapon_tree_end;){
-        unsigned end=root+1;
-        while(end<weapon_tree_end&&weapon_tree_nodes[end].root==root)++end;
-        weapon_tree_append_line(root,end);
-        root=end;
+    if(tree_order){
+        if(!order_valid)weapon_tree_sort();
+        weapon_tree_index=0;
+        for(unsigned j=0;j<weapon_tree_total;++j)
+            if(weapon_tree_node_at(j)==weapon_tree_selected){weapon_tree_index=j;break;}
+    }else{
+        weapon_tree_total=weapon_tree_index=0;
+        for(unsigned root=weapon_tree_start;root<weapon_tree_end;){
+            unsigned end=root+1;
+            while(end<weapon_tree_end&&weapon_tree_nodes[end].root==root)++end;
+            weapon_tree_append_line(root,end);
+            root=end;
+        }
+        order_valid=true;
     }
     weapon_tree_selected=weapon_tree_total?weapon_tree_node_at(weapon_tree_index):weapon_tree_start;
     unsigned last=weapon_tree_total>TREE_ROWS?weapon_tree_total-TREE_ROWS:0;
@@ -290,6 +355,21 @@ static void weapon_tree_catalog(void){
         if(!source)weapon_tree_ready[i]&=1;
         if(weapon_tree_recipes[i]>=0||weapon_tree_owned[i]||(source&&weapon_tree_upgrades[i]))
             weapon_tree_unlocked[i]=true;
+    }
+    order_valid=false;
+    /* Read both native attributes once per catalog, including folded upgrades. */
+    for(unsigned i=weapon_tree_start;i<weapon_tree_end;++i){
+        tree_effects[i]=0;
+        if(weapon_tree_nodes[i].native==65535)continue;
+        uint32_t tmp[11];Addr record=(Addr)(uintptr_t)tmp;
+        weapon_tree_record(record,&weapon_tree_nodes[i]);
+        for(unsigned slot=0;slot<2;++slot){
+            unsigned kind=FN(0x2db984,unsigned(*)(Addr,unsigned))(record,slot);
+            if(kind&&kind<=9&&FN(0x2dba5c,unsigned(*)(Addr,unsigned))(record,slot))
+                tree_effects[i]|=1u<<kind;
+        }
+        if(!tree_effects[i])tree_effects[i]=1u<<TREE_RAW;
+        FN(0x2dad24,void(*)(Addr))(record);
     }
     weapon_tree_selected=weapon_tree_start;weapon_tree_range();
 }
@@ -406,7 +486,26 @@ static void weapon_tree_paint(void){
     if(!weapon_tree_canvas){weapon_tree_canvas=create(0x1a9bfc8);if(!valid(weapon_tree_canvas))return;Addr p=weapon_tree_canvas;if(!weapon_tree_menu_vtable[0]){for(unsigned v=0;v<25;++v)weapon_tree_menu_vtable[v]=LD32(LD32(p)+v*4);weapon_tree_menu_vtable[0x4c/4]=(Addr)(uintptr_t)full_set_widget_update;}ST32(p,(Addr)(uintptr_t)weapon_tree_menu_vtable);FN(0x74ed74,void(*)(Addr))((Addr)(uintptr_t)weapon_tree_tree_cursor);ST32(p+0x54,(Addr)(uintptr_t)weapon_tree_tree_cursor);ST32(p+0x98,7);FN(0x7c4120,void(*)(Addr,unsigned))(p,1);show(p);hide(LD32(p+0xb4));}
     Addr canvas=weapon_tree_canvas;show(canvas);position(bank(canvas,0),TREE_X-12,TREE_Y-44);ST32(canvas+0x5c,9);FN(0x7c5500,void(*)(Addr,unsigned))(canvas,9);scalar(bank(canvas,1),0xa0,(TREE_WIDTH+4)/20.0f);scalar(bank(canvas,1),0xa4,(TREE_ROWS*TREE_STEP+54)/20.0f);full_scalar(primitive(canvas,14,1),0xb4,TREE_WIDTH);full_scalar(primitive(canvas,14,2),0xb4,TREE_WIDTH);
     Addr gui=LD32(canvas+0x24);for(unsigned g=3;g<LD32(gui+0x298);++g)weapon_tree_visible(canvas,g,g==14);
-    unsigned k=append(weapon_tree_title,0,weapon_tree_class_names[selected->type]);k=append(weapon_tree_title,k,weapon_tree_filtered?"  (Unlocked)":"  (All)");k=append(weapon_tree_title,k,"  <ICON PAD_ZL> ");k=number(weapon_tree_title,k,weapon_tree_index/TREE_ROWS+1);k=append(weapon_tree_title,k," / ");k=number(weapon_tree_title,k,(weapon_tree_total+TREE_ROWS-1)/TREE_ROWS);append(weapon_tree_title+k,0," <ICON PAD_ZR>");text(canvas,14,3,weapon_tree_title);
+    unsigned k=append(weapon_tree_title,0,weapon_tree_class_names[selected->type]);
+    if(tree_effect){k=append(weapon_tree_title,k," / ");k=append(weapon_tree_title,k,effect_names[tree_effect]);}
+    if(tree_rarity){
+        k=append(weapon_tree_title,k," / R");
+        k=tree_rarity==11?append(weapon_tree_title,k,"X"):number(weapon_tree_title,k,tree_rarity);
+    }
+    if(tree_order){
+        k=append(weapon_tree_title,k," / By ");
+        k=append(weapon_tree_title,k,tree_order==ORDER_ELEMENT?"Elem":order_names[tree_order]);
+    }
+    k=append(weapon_tree_title,k,weapon_tree_filtered?" (Unlocked)":" (All)");
+    if(weapon_tree_total>TREE_ROWS){
+        k=append(weapon_tree_title,k,"  <ICON PAD_ZL> ");
+        k=number(weapon_tree_title,k,weapon_tree_index/TREE_ROWS+1);
+        k=append(weapon_tree_title,k,"/");
+        k=number(weapon_tree_title,k,(weapon_tree_total+TREE_ROWS-1)/TREE_ROWS);
+        k=append(weapon_tree_title,k," <ICON PAD_ZR>");
+    }
+    append(weapon_tree_title+k,0,weapon_tree_filtered?"  <ICON PAD_Y> Show all":"  <ICON PAD_Y> Unlocked");
+    text(canvas,14,3,weapon_tree_title);
     for(unsigned w=0;w<TREE_ROWS;++w)if(weapon_tree_lines[w]){weapon_tree_visible(weapon_tree_lines[w],2,false);for(unsigned j=4;j<=6;++j)FN(0x76e530,void(*)(Addr,unsigned,unsigned,unsigned))(weapon_tree_lines[w],5,j,0);for(unsigned j=17;j<=26;++j)FN(0x76e530,void(*)(Addr,unsigned,unsigned,unsigned))(weapon_tree_lines[w],5,j,0);}
     for(unsigned w=0;w<(TREE_ROWS+4)/5;++w){if(!weapon_tree_badges[w])weapon_tree_badges[w]=native_stats_overlay();Addr badges=weapon_tree_badges[w];if(valid(badges)){show(badges);Addr gui=LD32(badges+0x24);ST32(gui+0x14c,LD32(LD32(canvas+0x24)+0x14c)+0x4000);weapon_tree_visible(badges,0,false);weapon_tree_visible(badges,11,true);position(bank(badges,1),TREE_X,TREE_Y+w*5*TREE_STEP);position(bank(badges,11),0,0);for(unsigned j=0;j<=10;++j)FN(0x76e530,void(*)(Addr,unsigned,unsigned,unsigned))(badges,11,j,0);for(unsigned g=19;g<=23;++g)weapon_tree_visible(badges,g,false);}}
     Addr manager=LD32(0x1a85b58);
@@ -416,8 +515,8 @@ static void weapon_tree_paint(void){
         unsigned i=weapon_tree_node_at(at);const WeaponTreeNode *n=&weapon_tree_nodes[i];
         float x=TREE_X,y=TREE_Y+card*TREE_STEP,indent=weapon_tree_indent(i);
         if(card)weapon_tree_rect(line++,TREE_X-10,y-1,TREE_WIDTH,2,0xb0404040);
-        int parent_row=weapon_tree_page_row(n->parent);
-        bool off_page=weapon_tree_included(n->parent)&&parent_row<0;
+        int parent_row=tree_order?-1:weapon_tree_page_row(n->parent);
+        bool off_page=parent_row<0&&(tree_order?n->parent!=65535:weapon_tree_included(n->parent));
         if(parent_row>=0){
             float px=x+weapon_tree_indent(n->parent)+4;
             float py=TREE_Y+parent_row*TREE_STEP+(weapon_tree_branch(n->parent)?23:15);
@@ -497,7 +596,11 @@ static void weapon_tree_paint(void){
     if(weapon_tree_total)weapon_tree_paint_stats();
     else{
         hide(weapon_tree_material_footer);
-        text(canvas,14,3,"No unlocked weapons");
+        unsigned len=append(weapon_tree_title,0,weapon_tree_filtered?"No unlocked weapons":"No weapons");
+        if(tree_effect){len=append(weapon_tree_title,len,"  /  ");len=append(weapon_tree_title,len,effect_names[tree_effect]);}
+        if(tree_rarity){len=append(weapon_tree_title,len,"  /  ");len=append(weapon_tree_title,len,rarity_names[tree_rarity]);}
+        if(weapon_tree_filtered)append(weapon_tree_title,len,"    <ICON PAD_Y> Show all");
+        text(canvas,14,3,weapon_tree_title);
         hide(weapon_tree_child(5));hide(weapon_tree_child(10));hide(weapon_tree_child(11));
     }
     weapon_tree_dirty=false;
@@ -559,9 +662,50 @@ static bool weapon_tree_transaction_frame(Addr self,uint32_t(*original)(Addr),ui
     else{if(detail)weapon_tree_transaction_started=true;if(sub==1||(sub==25&&!detail&&weapon_tree_transaction_started))weapon_tree_resume();}
     return true;
 }
+static void weapon_tree_effect_draw(Addr p){
+    unsigned count=filter_counts[filter_page],rows=count>9?9:count;
+    unsigned first=effect_choice>8?effect_choice-8:0;
+    position(bank(p,0),TREE_X+240,110);
+    FN(0x74edec,void(*)(Addr,unsigned,unsigned,unsigned))((Addr)(uintptr_t)weapon_tree_cursor,rows,1,0);
+    ST8((Addr)(uintptr_t)weapon_tree_cursor+0xd,effect_choice-first);
+    FN(0x7c5500,void(*)(Addr,unsigned))(p,rows);
+    static char title[48];
+    unsigned k=append(title,0,filter_titles[filter_page]);
+    if(count>9){
+        k=append(title,k,"    ");k=number(title,k,effect_choice+1);
+        k=append(title,k," / ");number(title,k,count);
+    }
+    text(p,14,3,title);
+    for(unsigned row=0;row<rows;++row){
+        unsigned index=first+row,g=(const unsigned[]){3,4,5,6,9,10,11,13,31}[row];
+        char *label=weapon_tree_source_labels[row];
+        unsigned len=0;
+        if(filter_page==FILTER_MAIN){
+            if(index==3)append(label,0,"Done");
+            else{
+                const char *value=(const char *[]){effect_names[tree_effect],rarity_names[tree_rarity],order_names[tree_order]}[index];
+                len=append(label,0,filter_titles[index+1]);
+                len=append(label,len,": ");len=append(label,len,index==2&&tree_order==ORDER_ELEMENT?"Element":value);
+                append(label,len,"  ▼");
+            }
+        }else if(filter_page==FILTER_RARITY)append(label,0,rarity_names[index]);
+        else if(filter_page==FILTER_ORDER)append(label,0,order_names[index]);
+        else{
+            unsigned kind=status_order[index];
+            if(kind&&kind<TREE_RAW){
+                const char *glyph=FN(0x75bc4c,const char *(*)(Addr,unsigned,unsigned))(LD32(0x1a99220),9,LD32(0x18301b4+kind*4));
+                len=append(label,0,glyph);len=append(label,len,"  ");
+            }
+            append(label,len,effect_names[kind]);
+        }
+        text(p,g,1,label);
+        FN(0x76e6fc,void(*)(Addr,unsigned,unsigned,unsigned))(p,g,1,index==effect_choice?0xff40dfff:0xffffffff);
+    }
+}
 static void weapon_tree_popup_draw(void){
     if(!weapon_tree_actions){weapon_tree_actions=create(0x1a9bfc8);if(!valid(weapon_tree_actions))return;FN(0x74ed74,void(*)(Addr))((Addr)(uintptr_t)weapon_tree_cursor);ST32(weapon_tree_actions+0x54,(Addr)(uintptr_t)weapon_tree_cursor);ST32(weapon_tree_actions+0x98,7);FN(0x7c4120,void(*)(Addr,unsigned))(weapon_tree_actions,1);show(weapon_tree_actions);hide(LD32(weapon_tree_actions+0xb4));}
     Addr p=weapon_tree_actions;position(bank(p,0),weapon_tree_source_picker?896:TREE_X-12,weapon_tree_source_picker?110:224);FN(0x74edec,void(*)(Addr,unsigned,unsigned,unsigned))((Addr)(uintptr_t)weapon_tree_cursor,3,1,0);ST8((Addr)(uintptr_t)weapon_tree_cursor+0xd,weapon_tree_action);ST32(p+0x5c,9);FN(0x7c5500,void(*)(Addr,unsigned))(p,3);text(p,14,3,"Forge / Upgrade");
+    if(effect_picker){weapon_tree_effect_draw(p);return;}
     if(weapon_tree_source_picker){
         unsigned start=weapon_tree_source_choice/9*9,count=weapon_tree_source_count-start;if(count>9)count=9;
         FN(0x74edec,void(*)(Addr,unsigned,unsigned,unsigned))((Addr)(uintptr_t)weapon_tree_cursor,count,1,0);ST8((Addr)(uintptr_t)weapon_tree_cursor+0xd,weapon_tree_source_choice-start);FN(0x7c5500,void(*)(Addr,unsigned))(p,count);text(p,14,3,"Choose owned weapon");
@@ -583,7 +727,34 @@ static bool weapon_tree_frame(Addr self,uint32_t(*original)(Addr),uint32_t *resu
     if(!weapon_tree_popup)pressed|=LD32(input+0x6c34)&0x50u;
     unsigned p=menu_pressed(pressed);
     bool was_popup=weapon_tree_popup,was_ready=weapon_tree_ready[weapon_tree_selected]!=0;
-    if(p&0x4000){if(weapon_tree_popup){if(weapon_tree_source_picker)weapon_tree_source_picker=false;else{destroy(&weapon_tree_actions);weapon_tree_popup=false;weapon_tree_dirty=true;}}else{weapon_tree_close();*result=original(self);return true;}}
+    bool filter=forge_input_isPressed(5)||forge_input_isKeyPressed(62);
+    if(effect_picker){
+        unsigned count=filter_counts[filter_page];
+        if(p&0x10)effect_choice=(effect_choice+count-1)%count;
+        if(p&0x40)effect_choice=(effect_choice+1)%count;
+        if(filter||(filter_page==FILTER_MAIN&&((p&0x4000)||((p&0x2000)&&effect_choice==3)))){
+            if(filter)tree_rarity=tree_effect=tree_order=0;
+            destroy(&weapon_tree_actions);effect_picker=weapon_tree_popup=false;
+            if(filter||!order_valid){weapon_tree_selected=65535;weapon_tree_row=0;}
+            weapon_tree_range();
+        }else if(filter_page==FILTER_MAIN&&(p&0x2000)){
+            filter_page=effect_choice+1;
+            if(filter_page==FILTER_STATUS){
+                for(unsigned i=0;i<sizeof(status_order);++i)if(status_order[i]==tree_effect)effect_choice=i;
+            }else effect_choice=filter_page==FILTER_RARITY?tree_rarity:tree_order;
+        }else if(p&0x6000){
+            if(p&0x2000){
+                if(filter_page==FILTER_STATUS)tree_effect=status_order[effect_choice];
+                else if(filter_page==FILTER_RARITY)tree_rarity=effect_choice;
+                else tree_order=effect_choice;
+                order_valid=false;
+            }
+            effect_choice=filter_page-1;filter_page=FILTER_MAIN;
+        }
+    }else if(filter&&!weapon_tree_popup){
+        weapon_tree_hide();effect_choice=0;filter_page=FILTER_MAIN;
+        effect_picker=true;weapon_tree_popup=true;
+    }else if(p&0x4000){if(weapon_tree_popup){if(weapon_tree_source_picker)weapon_tree_source_picker=false;else{destroy(&weapon_tree_actions);weapon_tree_popup=false;weapon_tree_dirty=true;}}else{weapon_tree_close();*result=original(self);return true;}}
     else if(weapon_tree_popup){
         if(weapon_tree_source_picker){
             if(p&0x10)weapon_tree_source_choice=(weapon_tree_source_choice+weapon_tree_source_count-1)%weapon_tree_source_count;if(p&0x40)weapon_tree_source_choice=(weapon_tree_source_choice+1)%weapon_tree_source_count;
@@ -606,7 +777,7 @@ static bool weapon_tree_frame(Addr self,uint32_t(*original)(Addr),uint32_t *resu
         weapon_tree_paint_stats();
     }
     else if(p&0x8000){
-        weapon_tree_filtered=!weapon_tree_filtered;
+        weapon_tree_filtered=!weapon_tree_filtered;order_valid=false;
         if(!weapon_tree_filtered)for(unsigned a=weapon_tree_selected;a!=65535;a=weapon_tree_nodes[a].parent)weapon_tree_open[a]=true;
         weapon_tree_range();
         FN(0x85ea84,void(*)(void))();
@@ -619,7 +790,7 @@ static bool weapon_tree_frame(Addr self,uint32_t(*original)(Addr),uint32_t *resu
         }
     }
     else{unsigned old=weapon_tree_selected;const WeaponTreeNode *n=&weapon_tree_nodes[old];
-        if(p&0x1000){
+        if(!tree_order&&(p&0x1000)){
             unsigned branch=old;
             while(!weapon_tree_branch(branch)&&weapon_tree_included(weapon_tree_nodes[branch].parent))
                 branch=weapon_tree_nodes[branch].parent;
@@ -634,8 +805,8 @@ static bool weapon_tree_frame(Addr self,uint32_t(*original)(Addr),uint32_t *resu
             weapon_tree_row=page*TREE_ROWS;
             unsigned next=weapon_tree_row+weapon_tree_index%TREE_ROWS;
             weapon_tree_selected=weapon_tree_node_at(next<weapon_tree_total?next:weapon_tree_total-1);
-        }else if((p&0x80)&&weapon_tree_included(n->parent))weapon_tree_selected=n->parent;
-        else if(p&0x20){
+        }else if(!tree_order&&(p&0x80)&&weapon_tree_included(n->parent))weapon_tree_selected=n->parent;
+        else if(!tree_order&&(p&0x20)){
             if(weapon_tree_branch(old)&&!weapon_tree_open[old]){weapon_tree_open[old]=true;weapon_tree_range();}
             else for(unsigned j=weapon_tree_index+1;j<weapon_tree_total;++j){
                 unsigned child=weapon_tree_node_at(j);
@@ -650,7 +821,7 @@ static bool weapon_tree_frame(Addr self,uint32_t(*original)(Addr),uint32_t *resu
     if(weapon_tree_dirty&&!weapon_tree_popup)weapon_tree_paint();
     unsigned offsets[]={0x6bfc,0x6c34,0x6bf4},saved[3];for(unsigned i=0;i<3;++i){saved[i]=LD32(input+offsets[i]);ST32(input+offsets[i],0);}*result=original(self);for(unsigned i=0;i<3;++i)ST32(input+offsets[i],saved[i]);
     unsigned hidden[]={2,6,7};for(unsigned i=0;i<3;++i)hide(weapon_tree_child(hidden[i]));Addr gui=LD32(weapon_tree_child(2)+0x24);ST32(gui+0x148,LD32(gui+0x148)&~1u);
-    if(!weapon_tree_total){hide(weapon_tree_child(24));ST8(self+0x3b,0);return true;}
+    if(!weapon_tree_total){if(effect_picker)weapon_tree_popup_draw();hide(weapon_tree_child(24));ST8(self+0x3b,0);return true;}
     if(!LD8(weapon_tree_child(24)+0x18))show(weapon_tree_child(24));ST8(self+0x3b,1);
     Addr model=LD32(self+0x3210);const WeaponTreeNode *selected=&weapon_tree_nodes[weapon_tree_selected];if(valid(model)&&selected->native!=65535){ST32(model+0x48,selected->type);ST32(model+0x4c,selected->native);}
     weapon_tree_hints(weapon_tree_child(24));if(weapon_tree_popup)weapon_tree_popup_draw();return true;

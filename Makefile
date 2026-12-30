@@ -49,11 +49,11 @@ $(BUILD)/native_quest.o: src/quest_unlocks.inc src/quest_weakness.inc src/native
 
 $(BUILD)/native_items.o: src/item_sets.inc src/item_tabs.inc src/item_categories.inc
 
-MOD := $(BUILD)/UI-Native-Rework
+MOD := $(BUILD)/ui-revamp
 package: all
 	mkdir -p $(MOD)/romfs/nativeNX/plugins dist
 	cp manifest.json LICENSE LICENSE.MHGenDatabase $(MOD)/
 	cp link/LICENSE.forge-rs $(MOD)/
-	cp $(BUILD)/ui_revamp.nro $(MOD)/romfs/nativeNX/plugins/ui_native_rework.nro
+	cp $(BUILD)/ui_revamp.nro $(MOD)/romfs/nativeNX/plugins/ui_revamp.nro
 	$(PYTHON) -m zipfile -c dist/UI-Revamp.zip $(MOD)
 	$(PYTHON) tools/package_updater.py

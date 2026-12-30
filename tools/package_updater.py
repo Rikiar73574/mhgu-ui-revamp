@@ -5,7 +5,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 
 def package(dist):
-    root = 'UI-Native-Rework/'
+    root = 'ui-revamp/'
     with ZipFile(dist / 'UI-Revamp.zip') as source, ZipFile(
         dist / 'UI-Revamp-updater.zip', 'w', compression=ZIP_DEFLATED
     ) as target:

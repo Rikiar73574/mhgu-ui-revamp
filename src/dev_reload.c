@@ -130,7 +130,15 @@ extern void native_box_update(void);
 extern void native_box_filter_reloaded(void);
 extern void native_box_unload(void);
 
-int forge_onUnload(void) { town_status_unload(); native_box_unload(); return 0; }
+void forge_onUnloadCommit(void) {
+    town_status_unload();
+    native_box_unload();
+}
+
+int forge_onUnload(void) {
+    forge_onUnloadCommit();
+    return 0;
+}
 
 static Filter current = equipment_filter;
 static uint32_t active_bank = 2;

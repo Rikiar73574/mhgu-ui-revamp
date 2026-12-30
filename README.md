@@ -8,10 +8,12 @@ A native interface mod for MHGURecomp. Compare weapon branches, plan armor sets 
 
 ## Install
 
-[MHGU Mod Updater](https://github.com/Rikiar73574/mhgu-mod-updater/releases/latest) v0.1.5 and later updates UI Revamp only if already installed. Install **UI-Revamp.zip** manually once to opt in. To stop updates, move the UI Revamp folder outside `mods`.
+Already installed? Close the game and run [MHGU Mod Updater](https://github.com/Rikiar73574/mhgu-mod-updater/releases/latest) v0.1.8 or newer. It migrates the old plugin and preserves your load order and settings.
+
+For a new or manual installation, follow these steps.
 
 1. Close MHGURecomp. Use MHGU 1.4 data and a compatible build with Forge installed.
-2. Extract **UI-Revamp.zip** into the game's `mods` directory. When updating, replace the previous `UI-Native-Rework` folder. This folder name and the plugin ID stay the same so existing load orders keep working.
+2. Move any previous `UI-Native-Rework` folder outside `mods` first. Extract **UI-Revamp.zip** into `mods`. Check that you have one copy at `mods/ui-revamp/romfs/nativeNX/plugins/ui_revamp.nro`.
 3. Enable **UI Revamp** and restart the game. Press **Insert → Plugin UI → UI Revamp** to configure the 19 individual settings.
 
 **Weapon tree** and **Armor sets** start off. The remaining features start on. Earlier smithy preferences carry over. Changes save automatically per player. Reopen the affected screen to apply them.
@@ -24,7 +26,7 @@ Open any screenshot at its original 2560 × 1440 resolution. Controls below use 
 
 ### Weapon trees
 
-Hold Up or Down to scroll one row at a time. X folds or expands the selected branch. Y switches between unlocked weapons and the complete tree. Missing materials leave an unlocked weapon visible with a grey icon. A hammer marks a direct recipe. The box and E badges identify owned and equipped weapons.
+Hold Up or Down to scroll one row at a time. X folds or expands the selected branch. Y switches between unlocked weapons and the complete tree. Press R3 to filter by raw damage, element, status or rarity and sort by attack, elemental damage or affinity. Press R3 again inside the filter menu to reset. Missing materials leave an unlocked weapon visible with a grey icon. A hammer marks a direct recipe. The box and E badges identify owned and equipped weapons.
 
 | Preview | Preview |
 | --- | --- |

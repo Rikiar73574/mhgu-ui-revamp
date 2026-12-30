@@ -839,7 +839,7 @@ static void refresh_prompts(Addr object, unsigned mode, unsigned flags, unsigned
     }
     if (native_weapon_tree_active()) {
         original_prompts(object,mode,flags,1);
-        const char *hints[]={native_weapon_tree_filter_hint(),native_weapon_tree_action_hint(),"<ICON PAD_B> Back",native_weapon_tree_can_fold()?"<ICON PAD_X> Expand / Fold":0};
+        const char *hints[]={native_weapon_tree_can_fold()?"<ICON PAD_X> Expand / Fold":0,native_weapon_tree_action_hint(),"<ICON PAD_B> Back",native_weapon_tree_filter_hint()};
         control_hints(object,hints); return;
     }
     if (native_forge_active()) {
@@ -1416,7 +1416,7 @@ void native_box_init(void) {
     native_forge_init();
     native_items_init();
     native_quest_init();
-    forge_log_trace("[ui-native] Combo List tabs %s", original_combo_update && original_combo_fill && original_combo_destroy ? "ready" : "inactive");
+    forge_log_trace("[ui-revamp] Combo List tabs %s", original_combo_update && original_combo_fill && original_combo_destroy ? "ready" : "inactive");
     (void)forge_hook_create((void *)0x3b607c,(void *)update_swap,(void **)&original_swap);
     (void)forge_hook_create((void *)0x9a3480,(void *)update_cargo,(void **)&original_cargo);
     (void)forge_hook_create((void *)0x588ee8, (void *)update_rewards, (void **)&original_rewards);
